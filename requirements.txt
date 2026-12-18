@@ -1,0 +1,5 @@
+# Зависимости проекта Coworking (Python 3.10+)
+psycopg2-binary>=2.9.9
+openpyxl>=3.1.2
+zeroconf>=0.131.0
+python-dotenv>=1.0.1
