@@ -118,8 +118,8 @@
     return {
       el: el('div', {}, box, input, error),
       hasNew: () => file !== null,
-      // Отправляет выбранный файл на сервер и возвращает его имя (или null, если файла нет)
-      async upload() {
+      // Отправляет выбранный файл на сервер с привязкой к бизнес-сущности и возвращает его имя (или null)
+      async upload(context) {
         if (!file) return null;
         const dataUrl = await new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -129,7 +129,8 @@
         });
         // В заголовок data-адреса ставим тип, найденный по содержимому, а не пустой тип от браузера
         const data = dataUrl.replace(/^data:[^;,]*/, 'data:' + mime);
-        const result = await CW.post('/api/upload', { data });
+        const payload = Object.assign({ data }, context || {});
+        const result = await CW.post('/api/upload', payload);
         return result.file;
       },
     };
@@ -302,7 +303,7 @@
         return;
       }
       try {
-        const photo = await picker.upload();
+        const photo = await picker.upload({ entity: 'institution', institution_id: inst ? inst.institution_id : null });
         const amenities = {};
         checks.forEach((c) => { amenities[c.key] = c.box.checked; });
         const result = await CW.post('/api/institution/save', {

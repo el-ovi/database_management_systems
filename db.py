@@ -9,6 +9,7 @@ from psycopg2.pool import ThreadedConnectionPool
 import config
 
 _pool = None
+_cleaning_minutes_cache = None
 
 
 def init_pool():
@@ -23,19 +24,16 @@ def init_pool():
 
 
 def close_pool():
-    global _pool
+    global _pool, _cleaning_minutes_cache
     if _pool is not None:
         _pool.closeall()
         _pool = None
+    _cleaning_minutes_cache = None
 
 
 @contextlib.contextmanager
 def transaction():
-    """Одна транзакция: commit при успехе, rollback при любой ошибке.
-
-    Внутри блока with можно выполнить несколько запросов подряд, и они
-    либо применятся все, либо не применятся совсем.
-    """
+    """Одна транзакция: commit при успехе, rollback при любой ошибке."""
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
@@ -69,36 +67,43 @@ def execute(sql, params=None):
 
 def apply_schema():
     """Выполняет sql/schema.sql. Скрипт безопасно запускать повторно."""
+    global _cleaning_minutes_cache
     with open(config.SCHEMA_FILE, encoding="utf-8") as f:
         script = f.read()
     with transaction() as cur:
         cur.execute(script)
+    _cleaning_minutes_cache = None
+    get_cleaning_minutes()
 
 
-# Коды ошибок PostgreSQL, которые сервисы обрабатывают отдельно
+def get_cleaning_minutes():
+    """Возвращает длительность буфера уборки (в минутах) из единого источника истины в БД."""
+    global _cleaning_minutes_cache
+    if _cleaning_minutes_cache is None:
+        row = fetch_one("SELECT get_cleaning_minutes() AS minutes")
+        _cleaning_minutes_cache = int(row["minutes"])
+    return _cleaning_minutes_cache
+
+
 UNIQUE_VIOLATION = "23505"
 EXCLUSION_VIOLATION = "23P01"
 FOREIGN_KEY_VIOLATION = "23503"
 
 
 def error_code(exc):
-    """Код ошибки psycopg2 или None, если это не ошибка БД."""
     if isinstance(exc, psycopg2.Error):
         return exc.pgcode
     return None
 
 
-# Ошибки, при которых безопасно повторить весь запрос: транзакция уже откатилась
-RETRYABLE = tuple(getattr(pgerr, name) for name in ("DeadlockDetected", "SerializationFailure")
-                  if hasattr(pgerr, name))
+RETRYABLE = tuple(
+    getattr(pgerr, name)
+    for name in ("DeadlockDetected", "SerializationFailure")
+    if hasattr(pgerr, name)
+)
 
 
 def translate_error(exc):
-    """Понятный пользователю ответ (статус, текст) для ошибки БД или None, если ошибка неизвестна.
-
-    Большинство нарушений ограничений предотвращается проверками до запроса;
-    здесь они ловятся на случай гонки двух запросов или обхода интерфейса.
-    """
     checks = [
         ("UniqueViolation", 409, "Такая запись уже существует"),
         ("ExclusionViolation", 409, "Это время занято другой бронью или временем на уборку"),
@@ -123,9 +128,5 @@ def translate_error(exc):
 
 
 def now():
-    """Текущее время по часам сервера приложения (без часового пояса).
-
-    Брони хранятся в этом же виде, поэтому все сравнения со временем делаем
-    параметром из Python, а не функцией now() самой БД: у БД может быть другой часовой пояс.
-    """
+    """Текущее время по часам сервера приложения (без часового пояса)."""
     return datetime.now()

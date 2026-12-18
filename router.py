@@ -26,15 +26,18 @@ class FileResponse:
 
 
 class Request:
-    def __init__(self, method, path, query, body, user, token):
+    def __init__(self, method, path, query, body, user, token, client_ip=None, headers=None):
         self.method = method
         self.path = path
-        self.query = query        # {"имя": "значение"}
-        self.body = body          # разобранный JSON или {}
-        self.user = user          # {"client_id": ..., "login": ...} или None
-        self.token = token        # токен текущей сессии или None
-        self.new_token = None     # если задан - сервер выставит cookie
-        self.drop_cookie = False  # если True - сервер удалит cookie
+        self.query = query              # {"имя": "значение"}
+        self.body = body                # разобранный JSON или {}
+        self.user = user                # {"client_id", "login", "csrf_token"} или None
+        self.token = token              # токен текущей сессии или None
+        self.client_ip = client_ip      # IP-адрес клиента (для rate limiting)
+        self.headers = headers or {}    # HTTP-заголовки запроса
+        self.new_token = None           # если задан - сервер выставит session cookie
+        self.new_csrf_token = None      # если задан - сервер выставит CSRF cookie
+        self.drop_cookie = False        # если True - сервер удалит session и CSRF cookie
 
     def require_user(self):
         if self.user is None:
@@ -58,13 +61,17 @@ class Request:
             raise ApiError(400, f"Параметр {name} должен быть числом")
 
 
-def route(method, path, auth=False):
+def route(method, path, auth=False, csrf=None):
     """Регистрирует функцию как обработчик API.
 
     auth=True - перед вызовом сервер проверит, что пользователь вошёл.
-    Функция принимает Request и возвращает данные для JSON-ответа.
+    csrf=True - для POST-запросов сервер проверит заголовок X-CSRF-Token.
+                По умолчанию включается автоматически для всех POST с auth=True.
     """
+    if csrf is None:
+        csrf = (method == "POST" and auth)
+
     def decorator(func):
-        ROUTES[(method, path)] = (func, auth)
+        ROUTES[(method, path)] = (func, auth, csrf)
         return func
     return decorator

@@ -27,8 +27,25 @@
 
   // ---------- Запросы к серверу ----------
 
+  function getCookie(name) {
+    const prefix = name + '=';
+    for (const part of document.cookie.split(';')) {
+      const item = part.trim();
+      if (item.startsWith(prefix)) {
+        return decodeURIComponent(item.slice(prefix.length));
+      }
+    }
+    return '';
+  }
+
   async function request(method, url, body) {
     const options = { method, credentials: 'same-origin', headers: {} };
+    if (method === 'POST') {
+      const csrfToken = getCookie('cw_csrf');
+      if (csrfToken) {
+        options.headers['X-CSRF-Token'] = csrfToken;
+      }
+    }
     if (body !== undefined) {
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);

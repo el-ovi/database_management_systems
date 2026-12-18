@@ -168,7 +168,7 @@
       }
       submit.disabled = true;
       try {
-        const photo = await picker.upload();
+        const photo = await picker.upload({ entity: 'room', institution_id: instId, room_id: room ? room.room_id : null });
         await CW.post('/api/room/save', {
           room_id: room ? room.room_id : null,
           institution_id: instId,
